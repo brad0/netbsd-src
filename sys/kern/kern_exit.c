@@ -1183,6 +1183,13 @@ proc_free(struct proc *p, struct wrusage *wru)
 		p->p_slflag &= ~(PSL_TRACED|PSL_SYSCALL);
 		mutex_exit(p->p_lock);
 		parent = (p->p_opptr == NULL) ? initproc : p->p_opptr;
+		/*
+		 * If the original parent does not collect its children
+		 * (SA_NOCLDWAIT or SIGCHLD ignored), give the child to
+		 * init(8) instead, as exit1() does.
+		 */
+		if (parent->p_flag & (PK_NOCLDWAIT|PK_CLDSIGIGN))
+			parent = initproc;
 		proc_reparent(p, parent);
 		p->p_opptr = NULL;
 		if (p->p_exitsig != 0) {
