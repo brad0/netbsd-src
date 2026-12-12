@@ -1627,7 +1627,12 @@ orphanpg(struct pgrp *pg)
 	KASSERT(mutex_owned(&proc_lock));
 
 	LIST_FOREACH(p, &pg->pg_members, p_pglist) {
-		if (p->p_stat == SSTOP) {
+		/*
+		 * A traced process that is stopped is held by its
+		 * debugger, not stopped by job control, so do not
+		 * send it SIGHUP and SIGCONT.
+		 */
+		if (p->p_stat == SSTOP && (p->p_slflag & PSL_TRACED) == 0) {
 			p->p_lflag |= PL_ORPHANPG;
 			psignal(p, SIGHUP);
 			psignal(p, SIGCONT);
