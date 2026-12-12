@@ -1802,6 +1802,14 @@ sigchecktrace(void)
 		return 0;
 
 	/*
+	 * If the signal is for another LWP (see PT_SET_SIGINFO), leave
+	 * it for that LWP.
+	 */
+	if (p->p_sigctx.ps_lwp != 0 && p->p_sigctx.ps_lwp != l->l_lid &&
+	    lwp_find(p, p->p_sigctx.ps_lwp) != NULL)
+		return 0;
+
+	/*
 	 * If the new signal is being masked, look for other signals.
 	 * `p->p_sigctx.ps_siglist |= mask' is done in setrunnable().
 	 */
@@ -2501,6 +2509,7 @@ void
 proc_unstop(struct proc *p)
 {
 	struct lwp *l;
+	lwpid_t lid;
 	int sig;
 
 	KASSERT(mutex_owned(&proc_lock));
@@ -2509,6 +2518,13 @@ proc_unstop(struct proc *p)
 	p->p_stat = SACTIVE;
 	p->p_sflag &= ~PS_STOPPING;
 	sig = p->p_xsig;
+
+	/* A signal from the debugger for one LWP is taken by that LWP. */
+	lid = 0;
+	if (sig && ISSET(p->p_slflag, PSL_TRACED) &&
+	    p->p_sigctx.ps_lwp != 0 &&
+	    lwp_find(p, p->p_sigctx.ps_lwp) != NULL)
+		lid = p->p_sigctx.ps_lwp;
 
 	if (!p->p_waited)
 		p->p_pptr->p_nstopchild--;
@@ -2523,7 +2539,8 @@ proc_unstop(struct proc *p)
 			setrunnable(l);
 			continue;
 		}
-		if (sig && (l->l_flag & LW_SINTR) != 0) {
+		if (sig && (l->l_flag & LW_SINTR) != 0 &&
+		    (lid == 0 || l->l_lid == lid)) {
 			setrunnable(l);
 			sig = 0;
 		} else {
